@@ -1014,7 +1014,59 @@ function characterSketch(image,canvas) {
   const rnd=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
   const y=new Uint8Array(sz);
   for(let i=0;i<sz;i++)y[i]=pixels[4*i+1];
-  const strokes=[];
+  // Uneven exposures: a short flick, a held drawing, then a new set of marks.
+  // Ink already on the page stays put instead of shaking with each new frame.
+  const beats=[0,73,167,241,369,480,550,643,785,875,952,1060,1128,1270,1357,
+    1462,1541,1665,1787,1861,1996,2070,2144,2275,2362,2488,2570,2638,
+    2780,2870,2954,3072,3160,3240];
+  const marks=beats.map(()=>[]);
+  const last=beats.length-1;
+  const scatter=()=>rnd()+rnd()-1;
+  function mark(at,ax,ay,bx,by,width,opacity) {
+    marks[Math.min(last,Math.max(0,at))].push([ax,ay,bx,by,width,opacity]);
+  }
+  // Pencil runs drift gently over a few centimetres, with sharper catches at
+  // the fibre scale. A second pass needn't land exactly on the first one.
+  const eyes=[[450,324],[562,282]];
+  function nearEye(x,y) {
+    return eyes.some(([cx,cy])=>((x-cx)/35)**2+((y-cy+(x-cx)*.32)/16)**2<1);
+  }
+  function pencil(line,at,steps,weight,opacity,loose) {
+    const span=line.length-1;
+    const lean=loose?3.7:1.32;
+    const direction=rnd()>.5?1:-1;
+    const a=rnd()*6.28, b=rnd()*6.28;
+    const pace=1.3+rnd()*1.6;
+    const pressure=rnd()*6.28;
+    let i=0,x0,y0;
+    while(i<=span) {
+      const u=i/span;
+      const [x,yPos]=line[i];
+      const fine=nearEye(x,yPos), scale=fine?.42:1;
+      const reach=Math.sin(a+i*.144)*lean, skew=Math.sin(b+i*.106)*lean;
+      const px=x+(reach+scatter()*.79)*scale, py=yPos+(skew+scatter()*.79)*scale;
+      if(i>0) {
+        const beat=at+Math.floor(steps*(1-(1-u*.99)**pace));
+        const taper=.39+.61*Math.sin(Math.PI*(u*.88+.06));
+        const push=taper*(.92+.26*Math.sin(pressure+i*.31)+scatter()*.27);
+        const ink=fine&&loose?opacity*.32:opacity;
+        if(rnd()>=(loose?.11:.027)) {
+          mark(beat,x0,y0,px,py,Math.max(.38,weight*push),ink*(.64+.35*rnd()));
+          if(rnd()<.62) {
+            const dx=direction*(.48+rnd()*1.17);
+            mark(beat,x0+dx,y0+.4,px+dx+scatter(),py+.45,.38+.6*rnd(),ink*.39);
+          }
+        }
+        if(i===span && span>9 && rnd()<(loose?.73:.22)){
+          const overshoot=(1.8+rnd()*7.2)/Math.max(1,Math.hypot(px-x0,py-y0));
+          mark(beat,px,py,px+(px-x0)*overshoot*scale,py+(py-y0)*overshoot*scale,.74,ink*.6);
+        }
+      }
+      if(i===span)break;
+      x0=px;y0=py;
+      i=Math.min(span,i+1+Math.floor(rnd()*(loose?4:2.6)));
+    }
+  }
   // Follow the border between light and dark cells. Adjacent edges form pen strokes.
   function walk(level,alpha,secondary) {
     const edges=new Int32Array(sz);
@@ -1029,20 +1081,30 @@ function characterSketch(image,canvas) {
       }
     }
     function add() {
-      if(path.length<10)return;
+      if(path.length<12)return;
       let k=0;
-      while(k<path.length-6) {
-        const start=k,end=Math.min(k+Math.floor(56+rnd()*175),path.length-1);
-        const dur=.09+(end-k)/850+rnd()*.1;
-        let delay=Math.pow(rnd(),.84)*(1-dur)*.99;
-        if(secondary)delay=delay*.92+.08;
+      while(k<path.length-8) {
+        const start=k,end=Math.min(k+Math.floor(42+rnd()*123),path.length-1);
         const line=[];
         for(let a=start;a<=end;a+=2){
           const idx=path[a],prev=path[Math.max(0,a-1)],next=path[Math.min(a+1,path.length-1)];
           line.push([((idx%w)*2+(prev%w)+(next%w))*.25-1, ((idx/w|0)*2+(prev/w|0)+(next/w|0))*.25-1]);
         }
         if(rnd()>.46)line.reverse();
-        strokes.push({line,alpha,delay,dur,drawn:0});
+        const length=line.length;
+        const runs=Math.floor(1+length/19+rnd()*2);
+        const detail=length<13||secondary;
+        const at=Math.floor((detail?6:0)+rnd()**.89*(last-runs-(detail?6:1)));
+        const wt=(secondary?1.27:1.73)*(.66+.79*rnd());
+        if(!detail && rnd()<.81) {
+          // Searching lines sit ahead of the firmer contour.
+          pencil(line,Math.max(0,at-2-Math.floor(rnd()*6)),runs,1.03,.34,true);
+        }
+        pencil(line,at,runs,wt,alpha,false);
+        if(length>14&&rnd()<.57) {
+          const retrace=line.slice(Math.floor(length*rnd()*.46),Math.floor(length*(.62+.38*rnd()))).reverse();
+          pencil(retrace,Math.min(last-1,at+runs+1+Math.floor(rnd()*5)),2,.87+rnd()*.7,.36+rnd()*.22,true);
+        }
         k=end;
       }
     }
@@ -1061,20 +1123,49 @@ function characterSketch(image,canvas) {
   }
   walk(197,.92,false);
   walk(83,.78,true);
+  // Short sets of slanted graphite hatching in the hood and sleeve shadows.
+  for(let j=6;j<n-10;j+=11){
+    for(let i=7;i<n-8;i+=12){
+      const px=i+Math.floor(scatter()*6),py=j+Math.floor(scatter()*5);
+      const pt=py*w+px;
+      if(y[pt]>131 || y[pt+4]>164 || y[pt-3*w]>164 || rnd()>.54 || nearEye(px,py))continue;
+      const beat=11+Math.floor(rnd()*21), count=3+Math.floor(rnd()*5);
+      const tilt=.42+.52*rnd(), wgt=.65+.62*rnd(), len=7+rnd()*13;
+      for(let k=0;k<count;k++) {
+        const x=px+k*2.6+scatter(), top=py+scatter()*3-k*.48;
+        if(y[Math.round(top)*w+Math.round(x)]>161)break;
+        const h=len*(.62+.45*rnd());
+        mark(beat+(k>>2),x+h*tilt*.38,top-h*.38,x-h*tilt*.62+scatter(),top+h*.62,wgt,.21+rnd()*.29);
+      }
+    }
+  }
+  // Short, firmer strokes in the eyes follow the dark pixels of the illustration.
+  // The bright pinpoints are left unmarked.
+  eyes.forEach(([cx,cy],side)=>{
+    for(let x=cx-31;x<=cx+31;x+=1.24) {
+      const top=cy-16-(x-cx)*.32;
+      for(let v=0;v<29;v+=1.8){
+        const px=x-v*.25+scatter()*.35, py=top+v;
+        const shade=y[(Math.round(py)+1)*w+Math.round(px)+1];
+        if(shade>=163||!nearEye(px,py))continue;
+        const beat=16+side*3+Math.floor((x-cx+31)/10);
+        mark(beat,px,py,px-.59,py+1.85,1.28,(1-shade/175)*.92);
+      }
+    }
+  });
   source.width=source.height=1;
-  canvas.width=canvas.height=n;
+  canvas.width=canvas.height=n*1.5;
   const c=canvas.getContext('2d');
-  c.lineWidth=1.2;c.lineJoin='round';c.lineCap='round';c.strokeStyle='#191c1f';
+  c.scale(1.5,1.5);c.lineCap='round';c.strokeStyle='#1f2126';
+  let next=0;
   return {
-    reset(){c.clearRect(0,0,n,n);for(const s of strokes)s.drawn=0},
-    advance(f){
-      for(const s of strokes){
-        const end=Math.min(s.line.length-1,Math.floor((f-s.delay)/s.dur*s.line.length));
-        if(end<=s.drawn)continue;
-        c.globalAlpha=s.alpha;
-        c.beginPath();c.moveTo(...s.line[s.drawn]);
-        while(s.drawn<end)c.lineTo(...s.line[++s.drawn]);
-        c.stroke();
+    reset(){c.clearRect(0,0,n,n);next=0},
+    advance(t){
+      while(next<=last&&beats[next]<=t){
+        for(const [x1,y1,x2,y2,weight,alpha] of marks[next++]) {
+          c.globalAlpha=alpha;c.lineWidth=weight;
+          c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.stroke();
+        }
       }
     }
   };
@@ -1165,7 +1256,7 @@ function opening(now) {
   if(phase!=='drawing')return;
   if(!startTime)startTime=now;
   const t=now-startTime;
-  if(t<=3750)ink.advance(.036+.964*clamp(t/3330));
+  if(t<=3750)ink.advance(t);
   if(t>=3380)poster.classList.add('filled');
   if(t>=3880)poster.classList.add('set');
   if(t>=4810){ready(false);return}

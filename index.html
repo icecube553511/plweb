@@ -50,12 +50,12 @@ h1,p{margin:0}
 :is(.scan,.ready) .print-scene{visibility:visible}
 .scan .print-scene{
   pointer-events:none;
-  --wipe:linear-gradient(90deg,#000 calc(var(--edge) - 6%),#000e calc(var(--edge) - 3%),#0002 calc(var(--edge) + 3%),transparent calc(var(--edge) + 6%));
+  --wipe:linear-gradient(270deg,#000 calc(var(--edge) - 6%),#000e calc(var(--edge) - 3%),#0002 calc(var(--edge) + 3%),transparent calc(var(--edge) + 6%));
   -webkit-mask-image:var(--wipe);mask-image:var(--wipe)
 }
 /* Two broad, faint reflections with no line down the middle. */
 #poster.scan:after{
-  content:'';position:absolute;top:0;bottom:0;left:var(--edge);width:24%;translate:-50% 0;pointer-events:none;
+  content:'';position:absolute;top:0;bottom:0;left:calc(100% - var(--edge));width:24%;translate:-50% 0;pointer-events:none;
   background:radial-gradient(ellipse 44% 66% at 47% 40%,#ffffff2e,transparent),radial-gradient(ellipse 42% 57% at 56% 68%,#b4d4ef20,transparent);
   transform:skewX(var(--lean));opacity:var(--glint)
 }
@@ -570,12 +570,17 @@ window.createNight = function createNight(canvas) {
     schedule();
   }
   function resize() {
-    const rect=canvas.getBoundingClientRect();
-    if(rect.width<1 || rect.height<1) return;
-    cssW=rect.width;cssH=rect.height;
+    // The train temporarily scales the canvas. Use its layout size for later clicks.
+    if(!canvas.clientWidth || !canvas.clientHeight) return;
+    cssW=canvas.clientWidth;cssH=canvas.clientHeight;
     const res=min(1.25,1180/cssW,640/cssH,max(.66,480/Math.min(cssH,cssW)));
     const w=max(8,round(cssW*res)),h=max(8,round(cssH*res));
-    if(W===w && H===h) {schedule();return}
+    if(W===w && H===h) {
+      // A static replay has no animation tick to clear the previous lightning.
+      if(motion.matches) frame();
+      schedule();
+      return;
+    }
     W=canvas.width=w; H=canvas.height=h;
     ctx.imageSmoothingEnabled=false;
     canvas.style.imageRendering='pixelated';
@@ -1744,7 +1749,7 @@ function reset(){
   cancelAnimationFrame(frame);
   night.stop();
   phase='drawing';startTime=null;
-  home.classList.remove('on');home.inert=true;
+  home.classList.remove('on');home.setAttribute('inert','');
   poster.hidden=false;poster.inert=false;
   poster.className='skip';poster.style.cssText='';
   entry.disabled=true;city.style.transform='';
@@ -1758,7 +1763,7 @@ function arrive(){
   city.style.transform='';
   poster.hidden=true;poster.inert=true;
   rail.hidden=true;train.clear();
-  home.inert=false;
+  home.removeAttribute('inert');
   home.focus({preventScroll:true});
 }
 function passage(now){
